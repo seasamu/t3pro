@@ -12,6 +12,12 @@ const log = createLogger("cli");
 async function main(): Promise<void> {
   const [, , command, ...args] = process.argv;
 
+  if (!command || command === "--help" || command === "-h" || command === "help") {
+    printInfo("T3 Pro - Unofficial Mod and Plugin Loader for T3 Code");
+    printInfo("Usage: t3pro <install|update|uninstall|status|plugins> [--path <dir>] [--repo <owner/repo>] [--keep-config|--purge]");
+    return;
+  }
+
   switch (command) {
     case "install":
     case "update":
@@ -38,7 +44,7 @@ async function main(): Promise<void> {
     }
     default:
       throw new BadRequestError(
-        "Usage: t3pro <install|update|uninstall|status|plugins> [--path <dir>] [--keep-config|--purge]",
+        `Unknown command "${command}". Usage: t3pro <install|update|uninstall|status|plugins> [--path <dir>] [--repo <owner/repo>] [--keep-config|--purge]`,
         "CLI_001",
       );
   }

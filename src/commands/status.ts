@@ -3,13 +3,18 @@ import { printInfo, printSuccess, printWarn } from "../core/terminalUi.js";
 import { getPatchStatus } from "../patcher/asarPatcher.js";
 import { locateT3Code } from "../patcher/locator.js";
 import { pluginManager } from "../plugins/pluginManager.js";
+import { getCliArg, hasCliFlag } from "../shared/cliArgs.js";
 
 const DEBUG = false;
 const log = createLogger("cmd:status");
 
 export async function runStatusCommand(args: string[]): Promise<void> {
-  const pathIdx = args.indexOf("--path");
-  const explicitPath = pathIdx !== -1 ? args[pathIdx + 1] : undefined;
+  if (hasCliFlag(args, "--help", "-h")) {
+    printInfo("Usage: t3pro status [--path <dir>]");
+    return;
+  }
+
+  const explicitPath = getCliArg(args, "--path");
 
   const installation = locateT3Code(explicitPath);
   const status = await getPatchStatus(installation);

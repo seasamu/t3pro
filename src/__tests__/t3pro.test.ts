@@ -13,9 +13,10 @@ import {
 } from "../ide/filesystemService.js";
 import { patchCspHeaders } from "../main/csp.js";
 import { applyEsmPatches } from "../main/esmPatcher.js";
-import { getPatchStatus, installPatch, uninstallPatch } from "../patcher/asarPatcher.js";
+import { getPatchStatus, installPatch, refreshMacSignatureIfNeeded, uninstallPatch } from "../patcher/asarPatcher.js";
 import { inspectInstallationPath, locateT3Code } from "../patcher/locator.js";
 import { isT3ProStubAsar, readAsarHeader, writeStubAsar } from "../patcher/stubAsar.js";
+import { getCliArg, hasCliFlag } from "../shared/cliArgs.js";
 import { validatePluginManifest } from "../plugins/manifestSchema.js";
 import { PluginManager } from "../plugins/pluginManager.js";
 
@@ -365,5 +366,44 @@ describe("Hot-reload PluginManager & discord-rpc test plugin", () => {
 
     await manager.togglePlugin("code-mode", false);
     expect(manager.list().find((p) => p.manifest.id === "code-mode")?.active).toBe(false);
+  });
+
+  describe("CLI arguments & macOS signing unslop", () => {
+    it("parses CLI flags and options flexibly (--flag, --flag=val, -h)", () => {
+      const args1 = ["--path", "/Applications/T3 Code.app", "--repo", "seasamu/t3pro"];
+      expect(getCliArg(args1, "--path")).toBe("/Applications/T3 Code.app");
+      expect(getCliArg(args1, "--repo")).toBe("seasamu/t3pro");
+
+      const args2 = ["--path=/Applications/T3 Code.app", "--repo=seasamu/t3pro"];
+      expect(getCliArg(args2, "--path")).toBe("/Applications/T3 Code.app");
+      expect(getCliArg(args2, "--repo")).toBe("seasamu/t3pro");
+
+      expect(hasCliFlag(["--help"], "--help", "-h")).toBe(true);
+      expect(hasCliFlag(["-h"], "--help", "-h")).toBe(true);
+      expect(hasCliFlag(["install"], "--help", "-h")).toBe(false);
+      expect(hasCliFlag(["--dev"], "--dev")).toBe(true);
+    });
+
+    it("locates desktop installation even when app.asar was renamed to _app.asar", () => {
+      const tempDir = makeTempDir("t3code-locator-test-");
+      const fakeApp = path.join(tempDir, "T3 Code.app");
+      const resDir = path.join(fakeApp, "Contents", "Resources");
+      fs.mkdirSync(resDir, { recursive: true });
+      fs.writeFileSync(path.join(resDir, "_app.asar"), "fake-asar");
+
+      const located = inspectInstallationPath(fakeApp);
+      expect(located).not.toBeNull();
+      expect(located?.kind).toBe("desktop-asar");
+      expect(located?.appAsarPath).toBe(path.join(resDir, "app.asar"));
+    });
+
+    it("handles refreshMacSignatureIfNeeded gracefully when app bundle is absent", () => {
+      const fakeInst = {
+        kind: "desktop-asar" as const,
+        rootDir: "/non/existent/path",
+        resourcesDir: "/non/existent/path/resources",
+      };
+      expect(() => refreshMacSignatureIfNeeded(fakeInst)).not.toThrow();
+    });
   });
 });

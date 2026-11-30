@@ -1,14 +1,19 @@
 import { createLogger } from "../core/logger.js";
-import { printDetail, printSuccess, renderProgress } from "../core/terminalUi.js";
+import { printDetail, printInfo, printSuccess, renderProgress } from "../core/terminalUi.js";
 import { uninstallPatch } from "../patcher/asarPatcher.js";
 import { locateT3Code } from "../patcher/locator.js";
+import { getCliArg, hasCliFlag } from "../shared/cliArgs.js";
 
 const DEBUG = false;
 const log = createLogger("cmd:uninstall");
 
 export async function runUninstallCommand(args: string[]): Promise<void> {
-  const pathIdx = args.indexOf("--path");
-  const explicitPath = pathIdx !== -1 ? args[pathIdx + 1] : undefined;
+  if (hasCliFlag(args, "--help", "-h")) {
+    printInfo("Usage: t3pro uninstall [--path <dir>] [--keep-config|--purge]");
+    return;
+  }
+
+  const explicitPath = getCliArg(args, "--path");
   const keepConfig = !args.includes("--purge");
 
   renderProgress(20, "Locating T3 Code installation");

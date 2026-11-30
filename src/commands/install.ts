@@ -1,19 +1,22 @@
 import { execFileSync } from "node:child_process";
 import { config } from "../core/config.js";
 import { createLogger } from "../core/logger.js";
-import { printDetail, printSuccess, renderProgress } from "../core/terminalUi.js";
+import { printDetail, printInfo, printSuccess, renderProgress } from "../core/terminalUi.js";
 import { getPatchStatus, installPatch } from "../patcher/asarPatcher.js";
 import { locateT3Code } from "../patcher/locator.js";
+import { getCliArg, hasCliFlag } from "../shared/cliArgs.js";
 
 const DEBUG = false;
 const log = createLogger("cmd:install");
 
 export async function runInstallCommand(args: string[]): Promise<void> {
-  const pathIdx = args.indexOf("--path");
-  const explicitPath = pathIdx !== -1 ? args[pathIdx + 1] : undefined;
+  if (hasCliFlag(args, "--help", "-h")) {
+    printInfo("Usage: t3pro install [--path <dir>] [--repo <owner/repo>]");
+    return;
+  }
 
-  const repoIdx = args.indexOf("--repo");
-  const explicitRepo = repoIdx !== -1 ? args[repoIdx + 1] : undefined;
+  const explicitPath = getCliArg(args, "--path");
+  const explicitRepo = getCliArg(args, "--repo");
   let repoSlug = explicitRepo || process.env.T3PRO_REPO;
   if (!repoSlug) {
     try {

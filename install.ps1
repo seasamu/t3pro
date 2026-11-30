@@ -42,11 +42,18 @@ function Test-IsT3ProSource([string]$Path) {
 }
 
 $RepoArg = $null
+$ChannelArg = $null
 for ($i = 0; $i -lt $args.Count; $i++) {
   if ($args[$i] -like "--repo=*") {
     $RepoArg = $args[$i].Substring(7)
   } elseif ($args[$i] -eq "--repo" -and ($i + 1 -lt $args.Count)) {
     $RepoArg = $args[$i + 1]
+  } elseif ($args[$i] -like "--channel=*") {
+    $ChannelArg = $args[$i].Substring(10)
+  } elseif ($args[$i] -eq "--channel" -and ($i + 1 -lt $args.Count)) {
+    $ChannelArg = $args[$i + 1]
+  } elseif ($args[$i] -eq "--dev") {
+    $ChannelArg = "dev"
   }
 }
 
@@ -70,7 +77,7 @@ $RepoSlug = if ($RepoArg) {
 $env:T3PRO_REPO = $RepoSlug
 
 if (-not (Test-IsT3ProSource $SourceDir)) {
-  $Channel = if ($env:T3PRO_CHANNEL -eq "dev") { "dev" } else { "main" }
+  $Channel = if ($ChannelArg) { $ChannelArg } elseif ($env:T3PRO_CHANNEL -eq "dev") { "dev" } else { "main" }
   $ReleaseTag = if ($Channel -eq "dev") { "dev-latest" } else { "latest" }
 
   $RepoUrl = if ($env:T3PRO_REPO_URL) { $env:T3PRO_REPO_URL } else { "https://github.com/$RepoSlug.git" }

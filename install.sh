@@ -60,13 +60,18 @@ is_t3pro_source() {
 }
 
 REPO_ARG=""
+CHANNEL_ARG=""
 prev=""
 for arg in "$@"; do
   case "$arg" in
     --repo=*) REPO_ARG="${arg#--repo=}" ;;
+    --channel=*) CHANNEL_ARG="${arg#--channel=}" ;;
+    --dev) CHANNEL_ARG="dev" ;;
     *)
       if [ "$prev" = "--repo" ]; then
         REPO_ARG="$arg"
+      elif [ "$prev" = "--channel" ]; then
+        CHANNEL_ARG="$arg"
       fi
       ;;
   esac
@@ -89,7 +94,7 @@ fi
 export T3PRO_REPO="$REPO_SLUG"
 
 if ! is_t3pro_source "$SOURCE_DIR"; then
-  CHANNEL="${T3PRO_CHANNEL:-main}"
+  CHANNEL="${CHANNEL_ARG:-${T3PRO_CHANNEL:-main}}"
   if [ "$CHANNEL" = "dev" ]; then
     RELEASE_TAG="dev-latest"
     BRANCH="dev"
