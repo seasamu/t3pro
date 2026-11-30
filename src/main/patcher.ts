@@ -67,7 +67,18 @@ export function bootstrapMainPatcher(): { electron: ElectronModule; resourcesDir
 
   const cachedElectron = localRequire.cache[electronPath];
   if (cachedElectron) {
-    cachedElectron.exports = patchedElectron;
+    try {
+      delete cachedElectron.exports;
+      cachedElectron.exports = patchedElectron;
+    } catch {
+      try {
+        Object.defineProperty(cachedElectron, "exports", {
+          value: patchedElectron,
+          configurable: true,
+          writable: true,
+        });
+      } catch {}
+    }
   }
 
   const nodeModule = localRequire("node:module") as {

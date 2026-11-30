@@ -202,13 +202,15 @@ function updateMacAsarIntegrityHash(appBundle: string, headerSha256: string): vo
   }
 }
 
-function refreshMacSignatureIfNeeded(installation: T3CodeInstallation, asarPath: string): void {
+export function refreshMacSignatureIfNeeded(installation: T3CodeInstallation, asarPath?: string): void {
   const appBundle = resolveMacAppBundlePath(installation);
   if (!appBundle || !fs.existsSync(appBundle)) return;
 
-  const headerInfo = readAsarHeader(asarPath);
-  if (headerInfo) {
-    updateMacAsarIntegrityHash(appBundle, headerInfo.headerSha256);
+  if (asarPath && fs.existsSync(asarPath)) {
+    const headerInfo = readAsarHeader(asarPath);
+    if (headerInfo) {
+      updateMacAsarIntegrityHash(appBundle, headerInfo.headerSha256);
+    }
   }
 
   try {
@@ -216,17 +218,7 @@ function refreshMacSignatureIfNeeded(installation: T3CodeInstallation, asarPath:
   } catch {
     // Ignore unsupported xattr errors
   }
-  try {
-    execFileSync(
-      "codesign",
-      ["--force", "--deep", "--preserve-metadata=entitlements,flags", "--sign", "-", appBundle],
-      { stdio: "ignore" },
-    );
-    log.info("Applied ad-hoc macOS code signature (preserved entitlements)", { appBundle });
-    return;
-  } catch {
-    // Fallback below
-  }
+
   try {
     execFileSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], { stdio: "ignore" });
     log.info("Applied ad-hoc macOS code signature", { appBundle });

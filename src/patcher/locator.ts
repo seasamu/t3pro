@@ -109,7 +109,9 @@ export function inspectInstallationPath(targetPath: string): T3CodeInstallation 
           ? [path.join(resolved, "Resources"), path.join(resolved, "resources")]
           : [path.join(resolved, "resources"), path.join(resolved, "Resources")];
 
-  const directResources = resourceCandidates.find((dir) => fs.existsSync(path.join(dir, "app.asar")));
+  const directResources = resourceCandidates.find(
+    (dir) => fs.existsSync(path.join(dir, "app.asar")) || fs.existsSync(path.join(dir, "_app.asar")),
+  );
   if (directResources) {
     const appAsar = path.join(directResources, "app.asar");
     const serverAsar = path.join(directResources, "server.asar");
