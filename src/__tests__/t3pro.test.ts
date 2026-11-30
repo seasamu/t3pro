@@ -13,7 +13,16 @@ import {
 } from "../ide/filesystemService.js";
 import { patchCspHeaders } from "../main/csp.js";
 import { applyEsmPatches } from "../main/esmPatcher.js";
-import { getPatchStatus, installPatch, refreshMacSignatureIfNeeded, uninstallPatch } from "../patcher/asarPatcher.js";
+import {
+  atomicRestoreOriginalBundleSync,
+  backupMacSignature,
+  getPatchStatus,
+  installPatch,
+  refreshMacSignatureIfNeeded,
+  restoreMacSignature,
+  uninstallPatch,
+} from "../patcher/asarPatcher.js";
+import { registerUpdatePersistence } from "../main/persistAfterUpdates.js";
 import { inspectInstallationPath, locateT3Code } from "../patcher/locator.js";
 import { isT3ProStubAsar, readAsarHeader, writeStubAsar } from "../patcher/stubAsar.js";
 import { getCliArg, hasCliFlag } from "../shared/cliArgs.js";
@@ -404,6 +413,109 @@ describe("Hot-reload PluginManager & discord-rpc test plugin", () => {
         resourcesDir: "/non/existent/path/resources",
       };
       expect(() => refreshMacSignatureIfNeeded(fakeInst)).not.toThrow();
+    });
+  });
+
+  describe("Approach 3: Smart Auto-Unpatch & Update Lifecycle Persistence", () => {
+    it("backs up genuine macOS signature metadata and restores it during unpatch or update", () => {
+      const tempDir = makeTempDir("t3pro-sig-test-");
+      const fakeApp = path.join(tempDir, "T3 Code (Nightly).app");
+      const contentsDir = path.join(fakeApp, "Contents");
+      const resDir = path.join(contentsDir, "Resources");
+      const codeSigDir = path.join(contentsDir, "_CodeSignature");
+      const macosDir = path.join(contentsDir, "MacOS");
+
+      fs.mkdirSync(resDir, { recursive: true });
+      fs.mkdirSync(codeSigDir, { recursive: true });
+      fs.mkdirSync(macosDir, { recursive: true });
+
+      fs.writeFileSync(path.join(contentsDir, "Info.plist"), "<plist>original</plist>");
+      fs.writeFileSync(path.join(codeSigDir, "CodeResources"), "original-sig-hash");
+      fs.writeFileSync(path.join(macosDir, "T3 Code (Nightly)"), "original-macho-bin");
+      fs.writeFileSync(path.join(resDir, "app.asar"), "upstream-asar");
+
+      const installation = inspectInstallationPath(fakeApp)!;
+      const backupDir = path.join(tempDir, "backup");
+      fs.mkdirSync(backupDir, { recursive: true });
+
+      // 1. Back up genuine signature
+      const backedUp = backupMacSignature(installation, backupDir);
+      expect(backedUp).toBe(process.platform === "darwin");
+
+      if (process.platform === "darwin") {
+        expect(fs.existsSync(path.join(backupDir, "mac_signature", "Info.plist"))).toBe(true);
+        expect(fs.existsSync(path.join(backupDir, "mac_signature", "_CodeSignature", "CodeResources"))).toBe(true);
+        expect(fs.existsSync(path.join(backupDir, "mac_signature", "MacOS", "T3 Code (Nightly)"))).toBe(true);
+
+        // Simulate tampering/ad-hoc re-sign
+        fs.writeFileSync(path.join(contentsDir, "Info.plist"), "<plist>tampered-by-patcher</plist>");
+        fs.writeFileSync(path.join(codeSigDir, "CodeResources"), "adhoc-signature");
+
+        // 2. Restore genuine signature
+        const restored = restoreMacSignature(installation, backupDir);
+        expect(restored).toBe(true);
+        expect(fs.readFileSync(path.join(contentsDir, "Info.plist"), "utf8")).toBe("<plist>original</plist>");
+        expect(fs.readFileSync(path.join(codeSigDir, "CodeResources"), "utf8")).toBe("original-sig-hash");
+      }
+    });
+
+    it("atomically restores stock bundle before quitAndInstall is executed", async () => {
+      const tempDir = makeTempDir("t3pro-atomic-restore-");
+      const fakeApp = path.join(tempDir, "T3 Code (Nightly).app");
+      const contentsDir = path.join(fakeApp, "Contents");
+      const resDir = path.join(contentsDir, "Resources");
+      fs.mkdirSync(resDir, { recursive: true });
+
+      const appAsar = path.join(resDir, "app.asar");
+      writeFakeUpstreamAsar(appAsar, { "package.json": '{"name":"t3code","main":"boot.cjs"}' });
+
+      const installation = inspectInstallationPath(fakeApp)!;
+      await installPatch(installation);
+      expect((await getPatchStatus(installation)).patched).toBe(true);
+      expect(fs.existsSync(path.join(resDir, "_app.asar"))).toBe(true);
+      expect(isT3ProStubAsar(appAsar)).toBe(true);
+
+      // Now simulate quitAndInstall hook
+      let quitAndInstallCalled = false;
+      const fakeAutoUpdater = {
+        quitAndInstall: () => {
+          quitAndInstallCalled = true;
+        },
+        setFeedURL: () => {},
+        checkForUpdates: () => {},
+        on: () => fakeAutoUpdater,
+        once: () => fakeAutoUpdater,
+      };
+
+      const fakeElectron = {
+        app: {
+          whenReady: async () => {},
+          setAppPath: () => {},
+          getAppPath: () => resDir,
+          getPath: () => tempDir,
+          focus: () => {},
+          on: () => {},
+        },
+        autoUpdater: fakeAutoUpdater,
+        BrowserWindow: class {} as any,
+        ipcMain: { handle: () => {}, on: () => {} },
+        Notification: class {} as any,
+        net: {} as any,
+        protocol: {} as any,
+        session: {} as any,
+      };
+
+      registerUpdatePersistence(fakeElectron as any, resDir, tempDir);
+
+      // Call quitAndInstall
+      fakeElectron.autoUpdater.quitAndInstall();
+      expect(quitAndInstallCalled).toBe(true);
+
+      // Verify bundle was restored to stock!
+      expect(fs.existsSync(path.join(resDir, "_app.asar"))).toBe(false);
+      expect(isT3ProStubAsar(appAsar)).toBe(false);
+      const restoredHeader = readAsarHeader(appAsar);
+      expect(Boolean(restoredHeader?.header.files && "package.json" in restoredHeader.header.files)).toBe(true);
     });
   });
 });

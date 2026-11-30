@@ -122,7 +122,7 @@ function deployRuntimeDist(homeDir: string): string {
   const injectedDistDir = path.join(distDir, "injected");
   const srcInjectedDir = path.join(projectRoot, "src", "injected");
 
-  for (const name of ["patcher.js", "preload.js"]) {
+  for (const name of ["patcher.js", "preload.js", "updateWatcher.cjs"]) {
     const src = path.join(distDir, name);
     if (fs.existsSync(src)) {
       fs.copyFileSync(src, path.join(runtimeDistDir, name));
@@ -176,7 +176,7 @@ if (fs.existsSync(patcherPath)) {
 `;
 }
 
-function resolveMacAppBundlePath(installation: T3CodeInstallation): string | null {
+export function resolveMacAppBundlePath(installation: T3CodeInstallation): string | null {
   if (os.platform() !== "darwin") return null;
   let cur = path.resolve(installation.resourcesDir);
   for (let i = 0; i < 4; i++) {
@@ -186,6 +186,111 @@ function resolveMacAppBundlePath(installation: T3CodeInstallation): string | nul
     cur = parent;
   }
   return null;
+}
+
+export function backupMacSignature(installation: T3CodeInstallation, backupDir: string): boolean {
+  if (os.platform() !== "darwin") return false;
+  const appBundle = resolveMacAppBundlePath(installation);
+  if (!appBundle || !fs.existsSync(appBundle)) return false;
+
+  const sigBackupDir = path.join(backupDir, "mac_signature");
+  if (fs.existsSync(sigBackupDir)) return false;
+
+  try {
+    fs.mkdirSync(sigBackupDir, { recursive: true });
+
+    const plistPath = path.join(appBundle, "Contents", "Info.plist");
+    if (fs.existsSync(plistPath)) {
+      fs.copyFileSync(plistPath, path.join(sigBackupDir, "Info.plist"));
+    }
+
+    const codeSigPath = path.join(appBundle, "Contents", "_CodeSignature");
+    if (fs.existsSync(codeSigPath)) {
+      fs.cpSync(codeSigPath, path.join(sigBackupDir, "_CodeSignature"), { recursive: true });
+    }
+
+    const macosDir = path.join(appBundle, "Contents", "MacOS");
+    if (fs.existsSync(macosDir)) {
+      fs.cpSync(macosDir, path.join(sigBackupDir, "MacOS"), { recursive: true });
+    }
+
+    log.info("Backed up genuine macOS code signature and metadata", { sigBackupDir });
+    return true;
+  } catch (err) {
+    log.warn("Failed to back up macOS signature files", { error: String(err) });
+    return false;
+  }
+}
+
+export function restoreMacSignature(installation: T3CodeInstallation, backupDir: string): boolean {
+  if (os.platform() !== "darwin") return false;
+  const appBundle = resolveMacAppBundlePath(installation);
+  if (!appBundle || !fs.existsSync(appBundle)) return false;
+
+  const sigBackupDir = path.join(backupDir, "mac_signature");
+  if (!fs.existsSync(sigBackupDir)) return false;
+
+  try {
+    const plistBak = path.join(sigBackupDir, "Info.plist");
+    const plistTarget = path.join(appBundle, "Contents", "Info.plist");
+    if (fs.existsSync(plistBak)) {
+      fs.copyFileSync(plistBak, plistTarget);
+    }
+
+    const codeSigBak = path.join(sigBackupDir, "_CodeSignature");
+    const codeSigTarget = path.join(appBundle, "Contents", "_CodeSignature");
+    if (fs.existsSync(codeSigBak)) {
+      fs.rmSync(codeSigTarget, { recursive: true, force: true });
+      fs.cpSync(codeSigBak, codeSigTarget, { recursive: true });
+    }
+
+    const macosBak = path.join(sigBackupDir, "MacOS");
+    const macosTarget = path.join(appBundle, "Contents", "MacOS");
+    if (fs.existsSync(macosBak)) {
+      fs.rmSync(macosTarget, { recursive: true, force: true });
+      fs.cpSync(macosBak, macosTarget, { recursive: true });
+    }
+
+    log.info("Restored genuine macOS code signature and metadata", { appBundle });
+    return true;
+  } catch (err) {
+    log.warn("Failed to restore macOS signature files", { error: String(err) });
+    return false;
+  }
+}
+
+export function atomicRestoreOriginalBundleSync(installation: T3CodeInstallation): boolean {
+  const backupDir = getBackupDir(installation);
+  if (installation.kind !== "desktop-asar" || !installation.appAsarPath) return false;
+
+  const appAsar = installation.appAsarPath;
+  const origAsar = getOriginalAsarPath(appAsar);
+  const appUnpacked = `${appAsar}.unpacked`;
+  const origUnpacked = `${origAsar}.unpacked`;
+
+  if (!fs.existsSync(origAsar)) {
+    log.warn("Cannot atomically restore bundle: original _app.asar does not exist", { origAsar });
+    return false;
+  }
+
+  try {
+    fs.rmSync(appAsar, { force: true });
+    fs.renameSync(origAsar, appAsar);
+    if (fs.existsSync(origUnpacked)) {
+      fs.rmSync(appUnpacked, { recursive: true, force: true });
+      fs.renameSync(origUnpacked, appUnpacked);
+    }
+
+    if (os.platform() === "darwin") {
+      restoreMacSignature(installation, backupDir);
+    }
+
+    log.info("Atomically restored stock app.asar and signature for update installation", { appAsar });
+    return true;
+  } catch (err) {
+    log.error("Failed to atomically restore stock app bundle", { error: String(err) });
+    return false;
+  }
 }
 
 function updateMacAsarIntegrityHash(appBundle: string, headerSha256: string): void {
@@ -345,6 +450,10 @@ export async function installPatch(
       // Migrate seamlessly if upgrading from a legacy repacked install
       restoreLegacyBackupIfNeeded(installation, backupDir);
 
+      if (!isT3ProStubAsar(appAsar)) {
+        backupMacSignature(installation, backupDir);
+      }
+
       const renames: Array<{ from: string; to: string }> = [];
       const stubTmp = `${appAsar}.t3pro-stub-tmp`;
       fs.rmSync(stubTmp, { force: true });
@@ -471,14 +580,20 @@ export async function uninstallPatch(
           rollbackRenames(renames);
           throw err;
         }
-        refreshMacSignatureIfNeeded(installation, appAsar);
+        const restoredSig = restoreMacSignature(installation, backupDir);
+        if (!restoredSig) {
+          refreshMacSignatureIfNeeded(installation, appAsar);
+        }
       }
     } else if (isLegacyPatchedAsar(appAsar)) {
       const restored = restoreLegacyBackupIfNeeded(installation, backupDir);
       if (!restored) {
         throw new NotFoundError("No _app.asar or legacy app.asar backup found to restore", "UNINSTALL_001");
       }
-      refreshMacSignatureIfNeeded(installation, appAsar);
+      const restoredSig = restoreMacSignature(installation, backupDir);
+      if (!restoredSig) {
+        refreshMacSignatureIfNeeded(installation, appAsar);
+      }
     } else if (isT3ProStubAsar(appAsar)) {
       throw new NotFoundError("Original _app.asar missing; cannot restore stub app.asar", "UNINSTALL_001");
     } else {

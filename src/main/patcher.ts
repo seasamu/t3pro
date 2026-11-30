@@ -93,7 +93,7 @@ export function bootstrapMainPatcher(): { electron: ElectronModule; resourcesDir
   }
 
   registerIpcHandlers(electron, runtimeDir);
-  registerUpdatePersistence(electron, resourcesDir, homeDir);
+  registerUpdatePersistence(patchedElectron, resourcesDir, homeDir);
 
   // Fallback CSS injection for windows where preload executed before document.head existed
   electron.app.on("browser-window-created", (_event: unknown, winArg: unknown) => {

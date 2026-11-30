@@ -36,6 +36,21 @@ await build({
 });
 
 await build({
+  entryPoints: ["src/main/updateWatcher.ts"],
+  outfile: "dist/updateWatcher.cjs",
+  bundle: true,
+  platform: "node",
+  target: "node20",
+  format: "cjs",
+  external: ["original-fs"],
+  logOverride: {
+    "empty-import-meta": "silent",
+  },
+  minify: true,
+  sourcemap: false,
+});
+
+await build({
   entryPoints: ["src/preload/index.ts"],
   outfile: "dist/preload.js",
   bundle: true,

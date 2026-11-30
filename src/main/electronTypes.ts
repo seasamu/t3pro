@@ -41,6 +41,14 @@ export interface ElectronIpcMainEvent {
   returnValue: unknown;
 }
 
+export interface ElectronAutoUpdater {
+  setFeedURL(options: { url: string; headers?: Record<string, string> }): void;
+  checkForUpdates(): void;
+  quitAndInstall?(): void;
+  on(event: string, listener: (...args: unknown[]) => void): this;
+  once(event: string, listener: (...args: unknown[]) => void): this;
+}
+
 export interface ElectronModule {
   app: {
     whenReady(): Promise<void>;
@@ -50,6 +58,7 @@ export interface ElectronModule {
     focus(options?: { steal?: boolean }): void;
     on(event: string, listener: (...args: unknown[]) => void): void;
   };
+  autoUpdater?: ElectronAutoUpdater;
   BrowserWindow: ElectronBrowserWindowConstructor;
   ipcMain: {
     handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void;
