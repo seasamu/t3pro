@@ -41,36 +41,37 @@ function Test-IsT3ProSource([string]$Path) {
   }
 }
 
+$RepoArg = $null
+for ($i = 0; $i -lt $args.Count; $i++) {
+  if ($args[$i] -like "--repo=*") {
+    $RepoArg = $args[$i].Substring(7)
+  } elseif ($args[$i] -eq "--repo" -and ($i + 1 -lt $args.Count)) {
+    $RepoArg = $args[$i + 1]
+  }
+}
+
+$RepoSlug = if ($RepoArg) {
+  $RepoArg
+} elseif ($env:T3PRO_REPO) {
+  $env:T3PRO_REPO
+} elseif ($env:T3PRO_REPO_URL) {
+  $match = [regex]::Match($env:T3PRO_REPO_URL, '(?:git@[^:]+:|https?://[^/]+/)([^/]+/[^/\.]+?)(?:\.git)?$')
+  if ($match.Success) { $match.Groups[1].Value } else { "N1N4U/t3pro" }
+} else {
+  $gitOrigin = git config --get remote.origin.url 2>$null
+  if (-not $gitOrigin) { $gitOrigin = git config --get remote.seasamu.url 2>$null }
+  if ($gitOrigin) {
+    $match = [regex]::Match($gitOrigin, '(?:git@[^:]+:|https?://[^/]+/)([^/]+/[^/\.]+?)(?:\.git)?$')
+    if ($match.Success) { $match.Groups[1].Value } else { "N1N4U/t3pro" }
+  } else {
+    "N1N4U/t3pro"
+  }
+}
+$env:T3PRO_REPO = $RepoSlug
+
 if (-not (Test-IsT3ProSource $SourceDir)) {
   $Channel = if ($env:T3PRO_CHANNEL -eq "dev") { "dev" } else { "main" }
   $ReleaseTag = if ($Channel -eq "dev") { "dev-latest" } else { "latest" }
-
-  $RepoArg = $null
-  for ($i = 0; $i -lt $args.Count; $i++) {
-    if ($args[$i] -like "--repo=*") {
-      $RepoArg = $args[$i].Substring(7)
-    } elseif ($args[$i] -eq "--repo" -and ($i + 1 -lt $args.Count)) {
-      $RepoArg = $args[$i + 1]
-    }
-  }
-
-  $RepoSlug = if ($RepoArg) {
-    $RepoArg
-  } elseif ($env:T3PRO_REPO) {
-    $env:T3PRO_REPO
-  } elseif ($env:T3PRO_REPO_URL) {
-    $match = [regex]::Match($env:T3PRO_REPO_URL, 'github\.com[:/]([^/]+/[^/\.]+?)(?:\.git)?$')
-    if ($match.Success) { $match.Groups[1].Value } else { "N1N4U/t3pro" }
-  } else {
-    $gitOrigin = git config --get remote.origin.url 2>$null
-    if ($gitOrigin) {
-      $match = [regex]::Match($gitOrigin, 'github\.com[:/]([^/]+/[^/\.]+?)(?:\.git)?$')
-      if ($match.Success) { $match.Groups[1].Value } else { "N1N4U/t3pro" }
-    } else {
-      "N1N4U/t3pro"
-    }
-  }
-  $env:T3PRO_REPO = $RepoSlug
 
   $RepoUrl = if ($env:T3PRO_REPO_URL) { $env:T3PRO_REPO_URL } else { "https://github.com/$RepoSlug.git" }
   $BundleUrl = if ($env:T3PRO_BUNDLE_URL) { $env:T3PRO_BUNDLE_URL } else { "https://github.com/$RepoSlug/releases/download/$ReleaseTag/t3pro-bundle.zip" }

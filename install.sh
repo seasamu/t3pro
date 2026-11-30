@@ -59,6 +59,35 @@ is_t3pro_source() {
   [ -f "$dir/package.json" ] && grep -q '"name"[[:space:]]*:[[:space:]]*"t3pro"' "$dir/package.json" 2>/dev/null
 }
 
+REPO_ARG=""
+prev=""
+for arg in "$@"; do
+  case "$arg" in
+    --repo=*) REPO_ARG="${arg#--repo=}" ;;
+    *)
+      if [ "$prev" = "--repo" ]; then
+        REPO_ARG="$arg"
+      fi
+      ;;
+  esac
+  prev="$arg"
+done
+
+REPO_SLUG="${REPO_ARG:-${T3PRO_REPO:-}}"
+if [ -z "$REPO_SLUG" ] && [ -n "${T3PRO_REPO_URL:-}" ]; then
+  REPO_SLUG="$(echo "$T3PRO_REPO_URL" | sed -E 's#(git@[^:]+:|https?://[^/]+/)([^/]+/[^/\.]+)(\.git)?#\2#' || true)"
+fi
+if [ -z "$REPO_SLUG" ]; then
+  DETECTED_SLUG="$(git config --get remote.origin.url 2>/dev/null || git config --get remote.seasamu.url 2>/dev/null || true)"
+  if [ -n "$DETECTED_SLUG" ]; then
+    REPO_SLUG="$(echo "$DETECTED_SLUG" | sed -E 's#(git@[^:]+:|https?://[^/]+/)([^/]+/[^/\.]+)(\.git)?#\2#' || true)"
+  fi
+fi
+if [ -z "$REPO_SLUG" ]; then
+  REPO_SLUG="N1N4U/t3pro"
+fi
+export T3PRO_REPO="$REPO_SLUG"
+
 if ! is_t3pro_source "$SOURCE_DIR"; then
   CHANNEL="${T3PRO_CHANNEL:-main}"
   if [ "$CHANNEL" = "dev" ]; then
@@ -68,35 +97,6 @@ if ! is_t3pro_source "$SOURCE_DIR"; then
     RELEASE_TAG="latest"
     BRANCH="main"
   fi
-
-  REPO_ARG=""
-  prev=""
-  for arg in "$@"; do
-    case "$arg" in
-      --repo=*) REPO_ARG="${arg#--repo=}" ;;
-      *)
-        if [ "$prev" = "--repo" ]; then
-          REPO_ARG="$arg"
-        fi
-        ;;
-    esac
-    prev="$arg"
-  done
-
-  REPO_SLUG="${REPO_ARG:-${T3PRO_REPO:-}}"
-  if [ -z "$REPO_SLUG" ] && [ -n "${T3PRO_REPO_URL:-}" ]; then
-    REPO_SLUG="$(echo "$T3PRO_REPO_URL" | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/\.]+)(\.git)?#\2#' || true)"
-  fi
-  if [ -z "$REPO_SLUG" ]; then
-    DETECTED_SLUG="$(git config --get remote.origin.url 2>/dev/null | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/\.]+)(\.git)?#\2#' || true)"
-    if [ -n "$DETECTED_SLUG" ]; then
-      REPO_SLUG="$DETECTED_SLUG"
-    fi
-  fi
-  if [ -z "$REPO_SLUG" ]; then
-    REPO_SLUG="N1N4U/t3pro"
-  fi
-  export T3PRO_REPO="$REPO_SLUG"
 
   REPO_URL="${T3PRO_REPO_URL:-https://github.com/${REPO_SLUG}.git}"
   BUNDLE_URL="${T3PRO_BUNDLE_URL:-https://github.com/${REPO_SLUG}/releases/download/${RELEASE_TAG}/t3pro-bundle.tar.gz}"

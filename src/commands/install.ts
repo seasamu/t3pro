@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { config } from "../core/config.js";
 import { createLogger } from "../core/logger.js";
 import { printDetail, printSuccess, renderProgress } from "../core/terminalUi.js";
@@ -13,7 +14,17 @@ export async function runInstallCommand(args: string[]): Promise<void> {
 
   const repoIdx = args.indexOf("--repo");
   const explicitRepo = repoIdx !== -1 ? args[repoIdx + 1] : undefined;
-  const repoSlug = explicitRepo || process.env.T3PRO_REPO;
+  let repoSlug = explicitRepo || process.env.T3PRO_REPO;
+  if (!repoSlug) {
+    try {
+      const gitOut = execFileSync("git", ["config", "--get", "remote.origin.url"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      const match = /(?:git@[^:]+:|https?:\/\/[^/]+\/)([^/]+\/[^/.]+?)(?:\.git)?$/.exec(gitOut);
+      if (match) repoSlug = match[1];
+    } catch {}
+  }
   if (repoSlug) {
     config.updateUserSettings({ updater: { repo: repoSlug } });
   }
