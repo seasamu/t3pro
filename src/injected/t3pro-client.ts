@@ -103,35 +103,7 @@ const PLUGIN_TAGS = [
 ] as const;
 
 type PluginTag = (typeof PLUGIN_TAGS)[number];
-type PluginStatusFilter = "all" | "favorites" | "enabled" | "disabled" | "new" | "browse";
-
-interface CatalogPluginItem {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  author: string;
-  tier: "official" | "community";
-  tags: PluginTag[];
-  repoUrl: string;
-  rawBaseUrl: string;
-  files: string[];
-}
-
-const BROWSE_CATALOG: CatalogPluginItem[] = [
-  {
-    id: "discord-rpc",
-    name: "Discord Rich Presence",
-    description: "Broadcast live T3 Code workspace, thread, file editing, and AI activity on Discord.",
-    version: "1.1.0",
-    author: "n1n4u",
-    tier: "official",
-    tags: ["Presence", "Utilities"],
-    repoUrl: "https://github.com/N1N4U/t3pro/tree/main/plugins/discord-rpc",
-    rawBaseUrl: "https://raw.githubusercontent.com/N1N4U/t3pro/main/plugins/discord-rpc",
-    files: ["plugin.json", "README.md", "server.js", "ui.js"],
-  },
-];
+type PluginStatusFilter = "all" | "favorites" | "enabled" | "disabled" | "new";
 
 interface PluginItem {
   id: string;
@@ -445,63 +417,9 @@ function renderProSettingsBody(tab: ProTab): string {
               <span>Inactive</span>
               <span class="t3pro-stat-count">${inactiveCount}</span>
             </button>
-            <button type="button" class="t3pro-stat-box ${pluginStatusFilter === "browse" ? "is-active" : ""}" data-t3pro-stat-filter="browse">
-              <span>Browse</span>
-              <span class="t3pro-stat-count">${BROWSE_CATALOG.length}</span>
-            </button>
           </div>
 
-          ${
-            pluginStatusFilter === "browse"
-              ? (() => {
-                  const installedIds = new Set(plugins.map((p) => p.id));
-                  const q = pluginSearchQuery.trim().toLowerCase();
-                  const matchesCatalog = (item: CatalogPluginItem) =>
-                    (!q || item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)) &&
-                    (pluginSelectedTags.size === 0 || item.tags.some((t) => pluginSelectedTags.has(t)));
-                  const official = BROWSE_CATALOG.filter((i) => i.tier === "official" && matchesCatalog(i));
-                  const community = BROWSE_CATALOG.filter((i) => i.tier === "community" && matchesCatalog(i));
-                  const renderCatalogCard = (item: CatalogPluginItem) => {
-                    const isInstalled = installedIds.has(item.id);
-                    return `
-                      <div class="t3pro-plugin-card">
-                        <div>
-                          <div class="t3pro-plugin-card-head">
-                            <span class="t3pro-plugin-title">${item.name}</span>
-                            <span class="t3pro-pill-tag">v${item.version}</span>
-                          </div>
-                          <p class="t3pro-plugin-desc">${item.description}</p>
-                        </div>
-                        <div class="t3pro-plugin-footer">
-                          <div class="t3pro-plugin-footer-actions">
-                            <button type="button" class="t3pro-icon-btn" data-t3pro-catalog-open="${item.repoUrl}">Open</button>
-                            <button type="button" class="t3pro-icon-btn" data-t3pro-plugin-info="${item.id}">Info</button>
-                          </div>
-                          <button type="button" class="t3pro-ui-btn ${isInstalled ? "" : "is-primary"}" ${isInstalled ? "disabled" : ""} data-t3pro-catalog-install="${item.id}">
-                            ${isInstalled ? "Installed" : "Install"}
-                          </button>
-                        </div>
-                      </div>`;
-                  };
-                  return `
-                    <div class="t3pro-ui-section">
-                      <div class="t3pro-ui-section-title">T3 Pro Plugins</div>
-                      <div class="t3pro-plugins-grid">
-                        ${official.length > 0 ? official.map(renderCatalogCard).join("") : `<div class="t3pro-pill-tag">No official plugins match the current filters.</div>`}
-                      </div>
-                    </div>
-                    <div class="t3pro-ui-divider"></div>
-                    <div class="t3pro-ui-section">
-                      <div class="t3pro-ui-section-title">Community Plugins</div>
-                      <div class="t3pro-ui-callout is-danger">
-                        <strong>Security Warning:</strong> Community plugins are built by third parties and run in Node.js and T3 Code's renderer. Review the source code before installing, as untrusted plugins can be malicious.
-                      </div>
-                      <div class="t3pro-plugins-grid">
-                        ${community.length > 0 ? community.map(renderCatalogCard).join("") : `<div class="t3pro-pill-tag">No community plugins listed yet. Use "+ Add Plugin" to clone any Git repo.</div>`}
-                      </div>
-                    </div>`;
-                })()
-              : `<div class="t3pro-plugins-grid">
+          <div class="t3pro-plugins-grid">
             ${
               filtered.length > 0
                 ? filtered
@@ -534,8 +452,7 @@ function renderProSettingsBody(tab: ProTab): string {
                     .join("")
                 : `<div class="t3pro-pill-tag">No plugins match the current filters.</div>`
             }
-          </div>`
-          }
+          </div>
         </div>
       `;
     }
@@ -741,13 +658,11 @@ function renderSimpleMarkdown(md: string): string {
 
 function openPluginInfoModal(pluginId: string): void {
   const installed = loadPlugins().find((p) => p.id === pluginId);
-  const catalog = BROWSE_CATALOG.find((p) => p.id === pluginId);
-  const name = installed?.name ?? catalog?.name ?? pluginId;
-  const version = installed?.version ?? catalog?.version ?? "0.1.0";
-  const author = installed?.author ?? catalog?.author ?? "Community";
-  const description = installed?.description ?? catalog?.description ?? "";
-  const repoUrl = installed?.links?.repository ?? catalog?.repoUrl ?? "";
-  const readmeUrl = catalog ? `${catalog.rawBaseUrl}/README.md` : "";
+  const name = installed?.name ?? pluginId;
+  const version = installed?.version ?? "0.1.0";
+  const author = installed?.author ?? "Community";
+  const description = installed?.description ?? "";
+  const repoUrl = installed?.links?.repository ?? "";
 
   document.getElementById("t3pro-modal-root")?.remove();
   const backdrop = document.createElement("div");
@@ -779,7 +694,7 @@ function openPluginInfoModal(pluginId: string): void {
     if (url) void invokeMain("t3pro:openExternal", url);
   });
 
-  void invokeMain<string>("t3pro:plugins:readReadme", { pluginId, readmeUrl }).then((md) => {
+  void invokeMain<string>("t3pro:plugins:readReadme", { pluginId }).then((md) => {
     const body = backdrop.querySelector("[data-t3pro-readme-body]");
     if (body) body.innerHTML = renderSimpleMarkdown(md || "");
   });
@@ -1277,45 +1192,6 @@ function wireProSettingsEvents(panel: HTMLElement): void {
       const nextFilter = btn.dataset.t3proStatFilter as PluginStatusFilter;
       pluginStatusFilter = pluginStatusFilter === nextFilter && nextFilter !== "all" ? "all" : nextFilter;
       rerenderActiveProPanel();
-    });
-  });
-
-  panel.querySelectorAll<HTMLButtonElement>("[data-t3pro-catalog-open]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const url = btn.dataset.t3proCatalogOpen;
-      if (url) void invokeMain("t3pro:openExternal", url);
-    });
-  });
-
-  panel.querySelectorAll<HTMLButtonElement>("[data-t3pro-catalog-install]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.t3proCatalogInstall;
-      const item = BROWSE_CATALOG.find((c) => c.id === id);
-      if (!item) return;
-      btn.disabled = true;
-      btn.textContent = "Installing...";
-      void invokeMain<UiNode[]>("t3pro:plugins:installCatalog", item)
-        .then((bundles) => {
-          if (Array.isArray(bundles) && bundles.length > 0) {
-            applyPluginBundles(bundles);
-            btn.disabled = true;
-            btn.textContent = "Installed";
-            btn.classList.remove("is-primary");
-            showSdkToast(`Installed ${item.name}`);
-            rerenderActiveProPanel();
-          } else {
-            btn.disabled = false;
-            btn.textContent = "Install";
-            showSdkToast(`Install failed: No response from plugin host`);
-            rerenderActiveProPanel();
-          }
-        })
-        .catch((err) => {
-          btn.disabled = false;
-          btn.textContent = "Install";
-          showSdkToast(`Install failed: ${String(err)}`);
-          rerenderActiveProPanel();
-        });
     });
   });
 

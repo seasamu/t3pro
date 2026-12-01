@@ -524,4 +524,31 @@ describe("Hot-reload PluginManager & discord-rpc test plugin", () => {
       expect(Boolean(restoredHeader?.header.files && "package.json" in restoredHeader.header.files)).toBe(true);
     });
   });
+
+  describe("Vencord-style Bundled Plugins", () => {
+    it("deploys official bundled plugins into homeDir/plugins during installPatch", async () => {
+      const homeDir = makeTempDir("t3pro-home-bundled-");
+      const prevHome = process.env.T3PRO_HOME;
+      process.env.T3PRO_HOME = homeDir;
+      config.reload();
+
+      try {
+        const fakeApp = makeTempDir("t3pro-app-bundled-");
+        const resourcesDir = path.join(fakeApp, "resources");
+        const appAsar = path.join(resourcesDir, "app.asar");
+        writeFakeUpstreamAsar(appAsar, { "package.json": '{"name":"t3code","main":"boot.cjs"}' });
+
+        const installation = locateT3Code(fakeApp);
+        await installPatch(installation);
+
+        expect(fs.existsSync(path.join(homeDir, "plugins", "code-mode", "plugin.json"))).toBe(true);
+        expect(fs.existsSync(path.join(homeDir, "plugins", "code-mode", "theme.css"))).toBe(true);
+        expect(fs.existsSync(path.join(homeDir, "plugins", "discord-rpc", "plugin.json"))).toBe(true);
+      } finally {
+        if (prevHome === undefined) delete process.env.T3PRO_HOME;
+        else process.env.T3PRO_HOME = prevHome;
+        config.reload();
+      }
+    });
+  });
 });

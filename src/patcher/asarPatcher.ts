@@ -152,7 +152,32 @@ function deployRuntimeDist(homeDir: string): string {
     fs.copyFileSync(defaultSettings, path.join(runtimeDistDir, "settings.json"));
   }
 
+  deployBundledPlugins(homeDir, projectRoot);
+
   return runtimeDistDir;
+}
+
+/**
+ * Copies official bundled plugins from `<projectRoot>/plugins/*` into `~/.t3pro/plugins/`
+ * (Vencord-style: all official plugins ship with the install, no remote store download needed).
+ */
+export function deployBundledPlugins(homeDir: string, projectRoot = config.get<string>("paths.projectRoot")): string[] {
+  const srcPluginsDir = path.join(projectRoot, "plugins");
+  const destPluginsDir = path.join(homeDir, "plugins");
+  fs.mkdirSync(destPluginsDir, { recursive: true });
+  if (!fs.existsSync(srcPluginsDir)) return [];
+
+  const deployed: string[] = [];
+  for (const entry of fs.readdirSync(srcPluginsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const srcPluginDir = path.join(srcPluginsDir, entry.name);
+    if (!fs.existsSync(path.join(srcPluginDir, "plugin.json"))) continue;
+
+    const destPluginDir = path.join(destPluginsDir, entry.name);
+    fs.cpSync(srcPluginDir, destPluginDir, { recursive: true, force: true });
+    deployed.push(entry.name);
+  }
+  return deployed;
 }
 
 function createStubEntryCode(defaultHomeDir: string): string {

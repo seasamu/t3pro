@@ -108,7 +108,7 @@ export function registerIpcHandlers(electron: ElectronModule, runtimeDir: string
   });
 
   ipcMain.handle("t3pro:plugins:readReadme", async (_e, payload: unknown) => {
-    const p = payload as { pluginId?: unknown; readmeUrl?: unknown } | null;
+    const p = payload as { pluginId?: unknown } | null;
     if (!p || typeof p.pluginId !== "string") return "";
     const pluginsDir = path.resolve(pluginManager.getPluginsDir());
     const candidate = path.resolve(pluginsDir, p.pluginId, "README.md");
@@ -116,49 +116,7 @@ export function registerIpcHandlers(electron: ElectronModule, runtimeDir: string
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && fs.existsSync(candidate)) {
       return fs.readFileSync(candidate, "utf8");
     }
-    if (typeof p.readmeUrl === "string" && p.readmeUrl.startsWith("https://")) {
-      try {
-        const res = await fetchFn(p.readmeUrl);
-        if (res.ok) return await res.text();
-      } catch {
-        // Ignore network error
-      }
-    }
     return "";
-  });
-
-  ipcMain.handle("t3pro:plugins:installCatalog", async (_e, payload: unknown) => {
-    const p = payload as { id?: unknown; rawBaseUrl?: unknown; files?: unknown } | null;
-    if (!p || typeof p.id !== "string" || typeof p.rawBaseUrl !== "string") {
-      throw new Error("Invalid catalog plugin payload");
-    }
-    const pluginsDir = path.resolve(pluginManager.getPluginsDir());
-    const destDir = path.resolve(pluginsDir, p.id);
-    const rel = path.relative(pluginsDir, destDir);
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
-      throw new Error("Invalid plugin id");
-    }
-    fs.mkdirSync(destDir, { recursive: true });
-    const files = Array.isArray(p.files)
-      ? p.files.filter((f): f is string => typeof f === "string")
-      : ["plugin.json", "README.md", "server.js", "ui.js"];
-    const base = p.rawBaseUrl.replace(/\/$/, "");
-    for (const file of files) {
-      const targetFile = path.resolve(destDir, file);
-      const fileRel = path.relative(destDir, targetFile);
-      if (!fileRel || fileRel.startsWith("..") || path.isAbsolute(fileRel)) continue;
-      const res = await fetchFn(`${base}/${file}`);
-      if (!res.ok) {
-        throw new Error(`Failed to download ${file} (HTTP ${res.status})`);
-      }
-      fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-      fs.writeFileSync(targetFile, await res.text(), "utf8");
-    }
-    pluginManager.scan();
-    await pluginManager.loadPlugin(p.id);
-    const bundles = pluginManager.getRendererBundles();
-    broadcastToRenderers(electron, "t3pro:plugins:updated", bundles);
-    return bundles;
   });
 
   ipcMain.handle("t3pro:openExternal", async (_e, url: unknown) => {
