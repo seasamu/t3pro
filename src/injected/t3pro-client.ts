@@ -125,6 +125,7 @@ interface PluginItem {
 const GEAR_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px;height:12px;flex-shrink:0"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const KEY_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px;height:12px;flex-shrink:0"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/></svg>`;
 
+const OFFICIAL_PLUGIN_IDS = new Set(["code-mode", "discord-rpc"]);
 const DEFAULT_PLUGINS: PluginItem[] = [];
 
 const STORAGE_PLUGINS_KEY = "t3pro.pluginsCatalog";
@@ -428,7 +429,10 @@ function renderProSettingsBody(tab: ProTab): string {
                   <div class="t3pro-plugin-card" data-plugin-id="${plugin.id}">
                     <div>
                       <div class="t3pro-plugin-card-head">
-                        <span class="t3pro-plugin-title">${plugin.name}</span>
+                        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                          <span class="t3pro-plugin-title">${plugin.name}</span>
+                          <span class="t3pro-pill-tag">${OFFICIAL_PLUGIN_IDS.has(plugin.id) ? "Official" : "User Plugin"}</span>
+                        </div>
                         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                           <button type="button" class="t3pro-fav-btn ${plugin.favorite ? "is-fav" : ""}" data-t3pro-plugin-fav="${plugin.id}" title="Favorite">${plugin.favorite ? "★" : "☆"}</button>
                           ${plugin.showInfo !== false ? `<button type="button" class="t3pro-info-btn" data-t3pro-plugin-info="${plugin.id}" title="Plugin info">${INFO_ICON_SVG}</button>` : ""}
@@ -442,7 +446,7 @@ function renderProSettingsBody(tab: ProTab): string {
                         <button type="button" class="t3pro-icon-btn ${capturingPluginKeybindId === plugin.id ? "is-capturing" : ""}" data-t3pro-plugin-keybind="${plugin.id}">
                           ${KEY_ICON_SVG}<span>${capturingPluginKeybindId === plugin.id ? "Press keys..." : plugin.keybind ? plugin.keybind : "Keybind"}</span>
                         </button>
-                        ${!plugin.enabled ? `<button type="button" class="t3pro-icon-btn t3pro-btn-danger" data-t3pro-plugin-delete="${plugin.id}" title="Delete plugin"><span>Delete</span></button>` : ""}
+                        ${!plugin.enabled && !OFFICIAL_PLUGIN_IDS.has(plugin.id) ? `<button type="button" class="t3pro-icon-btn t3pro-btn-danger" data-t3pro-plugin-delete="${plugin.id}" title="Delete plugin"><span>Delete</span></button>` : ""}
                       </div>
                       ${renderSwitch(`plugin:${plugin.id}`, plugin.enabled)}
                     </div>
@@ -1154,6 +1158,13 @@ function wireProSettingsEvents(panel: HTMLElement): void {
         if (target) {
           target.enabled = nextVal;
           savePlugins(plugins);
+          if (!nextVal) {
+            const cleanup = activeClientCleanups.get(pluginId);
+            if (cleanup) {
+              try { cleanup(); } catch {}
+              activeClientCleanups.delete(pluginId);
+            }
+          }
           void invokeMain("t3pro:plugins:toggle", { pluginId, enabled: nextVal });
           pushClientLog("info", "plugins", `Plugin ${pluginId} enabled = ${String(nextVal)}`);
           if (loadPrefs().hotReload) {
@@ -1691,7 +1702,7 @@ function applyPluginBundles(bundles: UiNode[]): void {
       settings: { ...(b.settings ?? {}) },
     };
   });
-  if (merged.length > 0) savePlugins(merged);
+  savePlugins(merged);
 
   for (const cleanup of activeClientCleanups.values()) {
     try { cleanup(); } catch {}
