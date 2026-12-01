@@ -22,6 +22,7 @@ import {
   restoreMacSignature,
   uninstallPatch,
 } from "../patcher/asarPatcher.js";
+import { computeFileSha512Base64, findPendingHostUpdate, readUpdaterCacheDirName } from "../patcher/hostUpdater.js";
 import { registerUpdatePersistence } from "../main/persistAfterUpdates.js";
 import { inspectInstallationPath, locateT3Code } from "../patcher/locator.js";
 import { isT3ProStubAsar, readAsarHeader, writeStubAsar } from "../patcher/stubAsar.js";
@@ -471,6 +472,7 @@ describe("Hot-reload PluginManager & discord-rpc test plugin", () => {
       const contentsDir = path.join(fakeApp, "Contents");
       const resDir = path.join(contentsDir, "Resources");
       fs.mkdirSync(resDir, { recursive: true });
+      fs.writeFileSync(path.join(resDir, "app-update.yml"), "updaterCacheDirName: t3pro-test-empty-cache\n");
 
       const appAsar = path.join(resDir, "app.asar");
       writeFakeUpstreamAsar(appAsar, { "package.json": '{"name":"t3code","main":"boot.cjs"}' });
@@ -549,6 +551,47 @@ describe("Hot-reload PluginManager & discord-rpc test plugin", () => {
         else process.env.T3PRO_HOME = prevHome;
         config.reload();
       }
+    });
+  });
+
+  describe("Host Updater (Pending Zip & SHA-512 Verification)", () => {
+    it("reads updaterCacheDirName from app-update.yml and verifies pending zip sha512", () => {
+      const tempDir = makeTempDir("t3pro-host-upd-");
+      const resourcesDir = path.join(tempDir, "resources");
+      fs.mkdirSync(resourcesDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(resourcesDir, "app-update.yml"),
+        "owner: pingdotgg\nrepo: t3code\nupdaterCacheDirName: custom-t3-updater\n",
+      );
+      expect(readUpdaterCacheDirName(resourcesDir)).toBe("custom-t3-updater");
+
+      const cacheRoot =
+        process.platform === "darwin"
+          ? path.join(os.homedir(), "Library", "Caches", "t3pro-test-host-upd")
+          : process.platform === "win32"
+            ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "t3pro-test-host-upd")
+            : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "t3pro-test-host-upd");
+
+      const pendingDir = path.join(cacheRoot, "pending");
+      fs.mkdirSync(pendingDir, { recursive: true });
+      tempDirs.push(cacheRoot);
+
+      fs.writeFileSync(path.join(resourcesDir, "app-update.yml"), "updaterCacheDirName: t3pro-test-host-upd\n");
+      const zipPath = path.join(pendingDir, "T3-Code-test.zip");
+      fs.writeFileSync(zipPath, "fake-zip-payload");
+      const sha512 = computeFileSha512Base64(zipPath);
+
+      fs.writeFileSync(
+        path.join(pendingDir, "update-info.json"),
+        JSON.stringify({ fileName: "T3-Code-test.zip", sha512 }),
+      );
+      const valid = findPendingHostUpdate(resourcesDir);
+      expect(valid?.fileName).toBe("T3-Code-test.zip");
+      expect(valid?.sha512).toBe(sha512);
+
+      // Tampered zip should fail sha512 verification
+      fs.writeFileSync(zipPath, "tampered-zip-payload");
+      expect(findPendingHostUpdate(resourcesDir)).toBeNull();
     });
   });
 });

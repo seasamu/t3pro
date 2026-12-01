@@ -47,6 +47,7 @@ export interface ElectronAutoUpdater {
   quitAndInstall?(): void;
   on(event: string, listener: (...args: unknown[]) => void): this;
   once(event: string, listener: (...args: unknown[]) => void): this;
+  emit?(event: string, ...args: unknown[]): boolean;
 }
 
 export interface ElectronModule {
@@ -56,6 +57,7 @@ export interface ElectronModule {
     getAppPath(): string;
     getPath(name: string): string;
     focus(options?: { steal?: boolean }): void;
+    quit?(): void;
     on(event: string, listener: (...args: unknown[]) => void): void;
   };
   autoUpdater?: ElectronAutoUpdater;

@@ -3,6 +3,7 @@ import { printError, printInfo } from "./core/terminalUi.js";
 import { runInstallCommand } from "./commands/install.js";
 import { runStatusCommand } from "./commands/status.js";
 import { runUninstallCommand } from "./commands/uninstall.js";
+import { runUpdateHostCommand } from "./commands/updateHost.js";
 import { pluginManager } from "./plugins/pluginManager.js";
 import { AppError, BadRequestError } from "./shared/errors/AppError.js";
 
@@ -25,6 +26,9 @@ async function main(): Promise<void> {
       break;
     case "uninstall":
       await runUninstallCommand(args);
+      break;
+    case "update-host":
+      await runUpdateHostCommand(args);
       break;
     case "status":
       await runStatusCommand(args);

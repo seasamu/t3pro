@@ -574,6 +574,16 @@ function renderProSettingsBody(tab: ProTab): string {
               ),
             ].join(""),
           )}
+          ${renderSettingsSection(
+            "T3 Code Host Updates",
+            [
+              renderNativeSettingsRow(
+                "Pending T3 Code Update",
+                "Applies any official T3 Code update downloaded in cache and automatically re-applies T3 Pro.",
+                `<button type="button" class="t3pro-native-btn" data-t3pro-action="apply-host-update">Checking...</button>`,
+              ),
+            ].join(""),
+          )}
         </div>
       `;
     case "backup-restore":
@@ -1287,6 +1297,44 @@ function wireProSettingsEvents(panel: HTMLElement): void {
         btn.textContent = "Check for Updates";
       });
   });
+
+  const hostUpdateBtn = panel.querySelector<HTMLButtonElement>('[data-t3pro-action="apply-host-update"]');
+  if (hostUpdateBtn) {
+    hostUpdateBtn.disabled = true;
+    void invokeMain<{ available?: boolean; fileName?: string }>("t3pro:hostUpdate:status")
+      .then((status) => {
+        if (status?.available) {
+          hostUpdateBtn.disabled = false;
+          hostUpdateBtn.textContent = "Install Pending Update & Relaunch";
+          hostUpdateBtn.title = status.fileName ?? "";
+        } else {
+          hostUpdateBtn.disabled = true;
+          hostUpdateBtn.textContent = "Up to date";
+        }
+      })
+      .catch(() => {
+        hostUpdateBtn.disabled = true;
+        hostUpdateBtn.textContent = "Unavailable";
+      });
+
+    hostUpdateBtn.addEventListener("click", () => {
+      hostUpdateBtn.disabled = true;
+      hostUpdateBtn.textContent = "Applying & Relaunching...";
+      void invokeMain<{ ok?: boolean; error?: string }>("t3pro:hostUpdate:apply")
+        .then((res) => {
+          if (!res?.ok) {
+            hostUpdateBtn.disabled = false;
+            hostUpdateBtn.textContent = "Install Pending Update & Relaunch";
+            showSdkToast(res?.error || "Could not apply pending T3 Code update.");
+          }
+        })
+        .catch((err) => {
+          hostUpdateBtn.disabled = false;
+          hostUpdateBtn.textContent = "Install Pending Update & Relaunch";
+          showSdkToast(`Host update failed: ${String(err)}`);
+        });
+    });
+  }
 
   panel.querySelector('[data-t3pro-action="bind-plugins-shortcut"]')?.addEventListener("click", () => {
     capturingGlobalShortcut = !capturingGlobalShortcut;

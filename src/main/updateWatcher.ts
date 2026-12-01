@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -5,6 +6,7 @@ import {
   getBackupDir,
   refreshMacSignatureIfNeeded,
 } from "../patcher/asarPatcher.js";
+import { applyHostUpdateFromZip } from "../patcher/hostUpdater.js";
 import { inspectInstallationPath } from "../patcher/locator.js";
 import { isT3ProStubAsar, writeStubAsar } from "../patcher/stubAsar.js";
 
@@ -28,7 +30,68 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function waitForParentExit(parentPid: number, homeDir: string): Promise<void> {
+  if (parentPid <= 0) return;
+  const startWait = Date.now();
+  while (Date.now() - startWait < 30_000) {
+    try {
+      process.kill(parentPid, 0);
+      await sleep(250);
+    } catch {
+      appendLog(homeDir, "Parent process has exited", { parentPid });
+      return;
+    }
+  }
+}
+
+async function runApplyZipMode(args: string[]): Promise<void> {
+  const parentPid = parseInt(args[0] || "0", 10);
+  const homeDir = args[1] ? path.resolve(args[1]) : "";
+  const zipPath = args[2] ? path.resolve(args[2]) : "";
+  const expectedSha512 = args[3] || "";
+  const appBundlePath = args[4] ? path.resolve(args[4]) : "";
+
+  appendLog(homeDir, "Watcher started in --apply-zip mode", {
+    parentPid,
+    zipPath,
+    appBundlePath,
+  });
+
+  await waitForParentExit(parentPid, homeDir);
+  await sleep(500);
+
+  if (homeDir) {
+    process.env.T3PRO_HOME = homeDir;
+  }
+
+  try {
+    const res = await applyHostUpdateFromZip({
+      zipPath,
+      expectedSha512: expectedSha512 || undefined,
+      appBundlePath,
+      clearPendingCache: true,
+    });
+    appendLog(homeDir, "Applied pending zip update and re-patched T3 Pro", res);
+
+    if (process.platform === "darwin" && fs.existsSync(appBundlePath)) {
+      const child = spawn("open", ["-a", appBundlePath], {
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      appendLog(homeDir, "Relaunched T3 Code", { appBundlePath });
+    }
+  } catch (err) {
+    appendLog(homeDir, "Failed to apply pending zip update", { error: String(err) });
+  }
+}
+
 export async function runUpdateWatcher(args: string[]): Promise<void> {
+  if (args[0] === "--apply-zip") {
+    await runApplyZipMode(args.slice(1));
+    return;
+  }
+
   const parentPid = parseInt(args[0] || "0", 10);
   const resourcesDir = args[1] ? path.resolve(args[1]) : "";
   const homeDir = args[2] ? path.resolve(args[2]) : "";
@@ -48,19 +111,7 @@ export async function runUpdateWatcher(args: string[]): Promise<void> {
     prevAsarMtimeMs,
   });
 
-  // 1. Wait for parent PID to exit (up to 30 seconds)
-  if (parentPid > 0) {
-    const startWait = Date.now();
-    while (Date.now() - startWait < 30_000) {
-      try {
-        process.kill(parentPid, 0);
-        await sleep(250);
-      } catch {
-        appendLog(homeDir, "Parent process has exited", { parentPid });
-        break;
-      }
-    }
-  }
+  await waitForParentExit(parentPid, homeDir);
 
   // 2. Wait for ShipIt / Squirrel to replace app.asar with a *new* upstream build (up to 90 seconds)
   const appAsar = path.join(resourcesDir, "app.asar");
@@ -79,7 +130,6 @@ export async function runUpdateWatcher(args: string[]): Promise<void> {
           stat.size !== prevAsarSize ||
           Math.abs(stat.mtimeMs - prevAsarMtimeMs) > 10;
 
-        // Upstream app.asar is a full archive (> 500KB), not a stub (~1KB), and changed from the restored pre-update archive
         if (stat.size > 500_000 && !isT3ProStubAsar(appAsar) && isDifferentFromPrev) {
           foundNewAsar = true;
           appendLog(homeDir, "Detected newly installed upstream app.asar", {
@@ -98,7 +148,6 @@ export async function runUpdateWatcher(args: string[]): Promise<void> {
     return;
   }
 
-  // Settle time for any concurrent ShipIt file moves to complete
   await sleep(1000);
 
   // 3. Re-apply T3 Pro patch on the newly updated build

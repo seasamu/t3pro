@@ -9,7 +9,9 @@ import {
   renameEntry,
 } from "../ide/filesystemService.js";
 import { pluginManager } from "../plugins/pluginManager.js";
+import { findPendingHostUpdate, resolveAppBundleFromResources } from "../patcher/hostUpdater.js";
 import type { ElectronModule } from "./electronTypes.js";
+import { spawnPendingZipApplier } from "./persistAfterUpdates.js";
 
 function broadcastToRenderers(electron: ElectronModule, channel: string, payload: unknown): void {
   for (const win of electron.BrowserWindow.getAllWindows()) {
@@ -142,6 +144,41 @@ export function registerIpcHandlers(electron: ElectronModule, runtimeDir: string
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) };
     }
+  });
+
+  ipcMain.handle("t3pro:hostUpdate:status", () => {
+    const resourcesDir =
+      (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || path.dirname(electron.app.getAppPath());
+    const pending = findPendingHostUpdate(resourcesDir);
+    if (!pending) return { available: false };
+    return {
+      available: true,
+      fileName: pending.fileName,
+      zipPath: pending.zipPath,
+    };
+  });
+
+  ipcMain.handle("t3pro:hostUpdate:apply", () => {
+    const resourcesDir =
+      (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || path.dirname(electron.app.getAppPath());
+    const pending = findPendingHostUpdate(resourcesDir);
+    const appBundlePath = resolveAppBundleFromResources(resourcesDir);
+    if (!pending || !appBundlePath) {
+      return { ok: false, error: "No verified pending T3 Code update found." };
+    }
+    const homeDir = config.get<string>("paths.homeDir");
+    const spawned = spawnPendingZipApplier({
+      homeDir,
+      parentPid: process.pid,
+      zipPath: pending.zipPath,
+      sha512: pending.sha512,
+      appBundlePath,
+    });
+    if (!spawned) {
+      return { ok: false, error: "Failed to start detached host updater." };
+    }
+    setTimeout(() => electron.app.quit?.(), 150);
+    return { ok: true, fileName: pending.fileName };
   });
 
   ipcMain.handle("t3pro:workspace:emit", (_e, payload: unknown) => {
