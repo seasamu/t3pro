@@ -188,13 +188,20 @@ export function resolveMacAppBundlePath(installation: T3CodeInstallation): strin
   return null;
 }
 
-export function backupMacSignature(installation: T3CodeInstallation, backupDir: string): boolean {
+export function backupMacSignature(
+  installation: T3CodeInstallation,
+  backupDir: string,
+  force = false,
+): boolean {
   if (os.platform() !== "darwin") return false;
   const appBundle = resolveMacAppBundlePath(installation);
   if (!appBundle || !fs.existsSync(appBundle)) return false;
 
   const sigBackupDir = path.join(backupDir, "mac_signature");
-  if (fs.existsSync(sigBackupDir)) return false;
+  if (fs.existsSync(sigBackupDir)) {
+    if (!force) return false;
+    fs.rmSync(sigBackupDir, { recursive: true, force: true });
+  }
 
   try {
     fs.mkdirSync(sigBackupDir, { recursive: true });
@@ -293,7 +300,7 @@ export function atomicRestoreOriginalBundleSync(installation: T3CodeInstallation
   }
 }
 
-function updateMacAsarIntegrityHash(appBundle: string, headerSha256: string): void {
+export function updateMacAsarIntegrityHash(appBundle: string, headerSha256: string): void {
   const plistPath = path.join(appBundle, "Contents", "Info.plist");
   if (!fs.existsSync(plistPath)) return;
   try {
@@ -325,7 +332,7 @@ export function refreshMacSignatureIfNeeded(installation: T3CodeInstallation, as
   }
 
   try {
-    execFileSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], { stdio: "ignore" });
+    execFileSync("codesign", ["--force", "--sign", "-", appBundle], { stdio: "ignore" });
     log.info("Applied ad-hoc macOS code signature", { appBundle });
   } catch (err) {
     log.warn("Failed to ad-hoc re-sign macOS app bundle", { appBundle, error: String(err) });
@@ -451,7 +458,7 @@ export async function installPatch(
       restoreLegacyBackupIfNeeded(installation, backupDir);
 
       if (!isT3ProStubAsar(appAsar)) {
-        backupMacSignature(installation, backupDir);
+        backupMacSignature(installation, backupDir, true);
       }
 
       const renames: Array<{ from: string; to: string }> = [];

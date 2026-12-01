@@ -456,6 +456,12 @@ describe("Hot-reload PluginManager & discord-rpc test plugin", () => {
         expect(restored).toBe(true);
         expect(fs.readFileSync(path.join(contentsDir, "Info.plist"), "utf8")).toBe("<plist>original</plist>");
         expect(fs.readFileSync(path.join(codeSigDir, "CodeResources"), "utf8")).toBe("original-sig-hash");
+
+        // 3. Force overwrite backup when a newer upstream version arrives
+        fs.writeFileSync(path.join(contentsDir, "Info.plist"), "<plist>v2</plist>");
+        expect(backupMacSignature(installation, backupDir, false)).toBe(false);
+        expect(backupMacSignature(installation, backupDir, true)).toBe(true);
+        expect(fs.readFileSync(path.join(backupDir, "mac_signature", "Info.plist"), "utf8")).toBe("<plist>v2</plist>");
       }
     });
 

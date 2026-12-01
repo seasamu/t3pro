@@ -25,6 +25,8 @@ export function spawnUpdateWatcher(options: {
   resourcesDir: string;
   homeDir: string;
   parentPid: number;
+  prevAsarSize?: number;
+  prevAsarMtimeMs?: number;
 }): boolean {
   try {
     const watcherScript = path.join(options.homeDir, "dist", "updateWatcher.cjs");
@@ -37,7 +39,14 @@ export function spawnUpdateWatcher(options: {
 
     const child = spawn(
       process.execPath,
-      [watcherScript, String(options.parentPid), options.resourcesDir, options.homeDir],
+      [
+        watcherScript,
+        String(options.parentPid),
+        options.resourcesDir,
+        options.homeDir,
+        String(options.prevAsarSize ?? 0),
+        String(options.prevAsarMtimeMs ?? 0),
+      ],
       {
         detached: true,
         stdio: "ignore",
@@ -71,22 +80,31 @@ export function registerUpdatePersistence(electron: ElectronModule, resourcesDir
 
     log.info("Preparing stock bundle and spawning watcher for official update", { resourcesDir });
 
-    // 1. Spawn detached watcher to re-patch the new version once ShipIt completes
-    spawnUpdateWatcher({
-      resourcesDir,
-      homeDir,
-      parentPid: process.pid,
-    });
-
-    // 2. Atomically restore original app bundle & signature before Squirrel / ShipIt executes
+    // 1. Atomically restore original app bundle & signature before Squirrel / ShipIt executes
+    let prevAsarSize = 0;
+    let prevAsarMtimeMs = 0;
     try {
       const installation = inspectInstallationPath(resourcesDir);
       if (installation) {
         atomicRestoreOriginalBundleSync(installation);
+        if (installation.appAsarPath && fs.existsSync(installation.appAsarPath)) {
+          const stat = fs.statSync(installation.appAsarPath);
+          prevAsarSize = stat.size;
+          prevAsarMtimeMs = stat.mtimeMs;
+        }
       }
     } catch (err) {
       log.error("Failed during atomic update restoration", { error: String(err) });
     }
+
+    // 2. Spawn detached watcher to re-patch the new version once ShipIt replaces app.asar
+    spawnUpdateWatcher({
+      resourcesDir,
+      homeDir,
+      parentPid: process.pid,
+      prevAsarSize,
+      prevAsarMtimeMs,
+    });
   };
 
   // 1. Hook electron.autoUpdater if available (macOS Squirrel.Mac / electron-updater)
